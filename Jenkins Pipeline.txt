@@ -1,0 +1,96 @@
+pipeline {
+
+    agent any
+
+    environment {
+        MAVEN = "C:\\ProgramData\\Jenkins\\.jenkins\\tools\\hudson.tasks.Maven_MavenInstallation\\Maven\\bin\\mvn.cmd"
+        PROJECT_DIR = "Project-04 Workspace\\ORSProject-04"
+        DOCKER = "C:\\Program Files\\Docker\\Docker\\resources\\bin\\docker.exe"
+        APP_URL = "http://localhost:8080/ORSProject-04"
+    }
+
+    stages {
+
+        stage('Checkout') {
+            steps {
+                git branch: 'bootstrap',
+                    url: 'https://github.com/Tanisha0517/ORSProject_04.git'
+            }
+        }
+
+        stage('Check Tools') {
+            steps {
+                bat '''
+                "%MAVEN%" --version
+                java -version
+                "%DOCKER%" --version
+                "%DOCKER%" compose version
+                '''
+            }
+        }
+
+        stage('Build WAR') {
+            steps {
+                dir("${PROJECT_DIR}") {
+                    bat '''
+                    if exist target rmdir /s /q target
+
+                    "%MAVEN%" clean package
+                    if errorlevel 1 exit /b 1
+
+                    if not exist target\\ORSProject-04.war exit /b 1
+                    '''
+                }
+            }
+        }
+
+        stage('Stop Old Containers') {
+            steps {
+                dir("${PROJECT_DIR}") {
+                    bat '''
+                    "%DOCKER%" compose down
+                    '''
+                }
+            }
+        }
+
+        stage('Build and Deploy') {
+            steps {
+                dir("${PROJECT_DIR}") {
+                    bat '''
+                    "%DOCKER%" compose build --no-cache
+                    if errorlevel 1 exit /b 1
+
+                    "%DOCKER%" compose up -d
+                    if errorlevel 1 exit /b 1
+                    '''
+                }
+            }
+        }
+
+        stage('Verify Deployment') {
+            steps {
+                sleep time: 15, unit: 'SECONDS'
+
+                bat '''
+                "%DOCKER%" ps
+                "%DOCKER%" logs ors-db --tail 20
+                "%DOCKER%" logs ors-project4 --tail 30
+                '''
+
+                echo "Application URL: ${APP_URL}"
+            }
+        }
+    }
+
+    post {
+        success {
+            echo 'CI/CD PIPELINE SUCCESSFUL!'
+            echo "Open ORS: ${APP_URL}"
+        }
+
+        failure {
+            echo 'CI/CD PIPELINE FAILED! Check Console Output.'
+        }
+    }
+}
